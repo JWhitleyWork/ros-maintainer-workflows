@@ -1,0 +1,64 @@
+name: Resolve ROS maintainer source run
+
+on:
+  workflow_call:
+    outputs:
+      head_sha:
+        value: ${{ jobs.resolve.outputs.head_sha }}
+      pr_number:
+        value: ${{ jobs.resolve.outputs.pr_number }}
+
+permissions: {}
+
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      head_sha: ${{ steps.resolve.outputs.head_sha }}
+      pr_number: ${{ steps.resolve.outputs.pr_number }}
+    steps:
+      - id: resolve
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { repository, workflow_run: run } = context.payload;
+            core.setOutput('pr_number', '0');
+
+            if (!run || run.repository?.id !== repository.id || run.status !== 'completed'
+                || !/^[a-f0-9]{40}$/.test(run.head_sha)) {
+              core.warning('Source run did not match the calling repository or an immutable revision.');
+              return;
+            }
+
+            if (run.event === 'push' && run.head_branch === repository.default_branch
+                && run.head_repository?.id === repository.id) {
+              core.setOutput('head_sha', run.head_sha);
+              return;
+            }
+
+            if (run.event !== 'pull_request' || !run.head_repository?.owner?.login
+                || !run.head_branch) {
+              return;
+            }
+
+            core.setOutput('head_sha', run.head_sha);
+            const candidates = await github.paginate(github.rest.pulls.list, {
+              ...context.repo,
+              state: 'open',
+              head: `${run.head_repository.owner.login}:${run.head_branch}`,
+              per_page: 100,
+            });
+            const matches = candidates.filter(pr =>
+              pr.base.repo.id === repository.id
+              && pr.head.repo?.id === run.head_repository.id
+              && pr.head.ref === run.head_branch
+              && pr.head.sha === run.head_sha
+              && (!run.pull_requests?.length || run.pull_requests.some(item => item.number === pr.number))
+            );
+            if (matches.length === 1 && !matches[0].draft) {
+              core.setOutput('pr_number', String(matches[0].number));
+            } else {
+              core.notice('No unique open, ready pull request still has the source run revision.');
+            }

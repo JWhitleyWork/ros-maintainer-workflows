@@ -1,0 +1,5 @@
+ROS Maintainer Workflows
+
+The ROS-specific triage, review, and CI guidance adapts ideas from
+fujitatomoya/ros2-agent-kit, an Apache-2.0 project:
+https://github.com/fujitatomoya/ros2-agent-kit
