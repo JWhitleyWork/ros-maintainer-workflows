@@ -1,0 +1,56 @@
+"""Compile the three workflow sources for each supported inference engine."""
+
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOWS = ROOT / ".github/workflows"
+RUNTIME_SHA = "77d9990c6365a3aec005be071518ac236abafce5"
+ENGINES = ("codex", "claude", "gemini", "copilot")
+
+
+def main():
+    compiler = os.environ.get("GH_AW_BINARY")
+    command = [str(Path(compiler).resolve())] if compiler else ["gh", "aw"]
+    with tempfile.TemporaryDirectory() as directory:
+        build = Path(directory)
+        generated = build / ".github/workflows"
+        generated.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(build)], check=True)
+
+        for source in sorted(WORKFLOWS.glob("*.md")):
+            markdown = source.read_text()
+            for engine in ENGINES:
+                suffix = "" if engine == "codex" else f"-{engine}"
+                variant = re.sub(r"^engine: codex$", f"engine: {engine}", markdown, flags=re.M)
+                if suffix:
+                    variant = re.sub(r"^name: (.+)$", rf"name: \1 ({engine})", variant, count=1, flags=re.M)
+                if engine == "gemini":
+                    variant = variant.replace(
+                        "safe-outputs:\n", "safe-outputs:\n  threat-detection:\n    engine: codex\n", 1
+                    )
+                (generated / f"{source.stem}{suffix}.md").write_text(variant)
+
+        subprocess.run(
+            command + [
+                "compile",
+                "--no-check-update",
+                "--no-logo",
+                "--approve",
+                "--action-mode", "action",
+                "--action-tag", RUNTIME_SHA,
+            ],
+            cwd=build,
+            check=True,
+        )
+        for lock in sorted(generated.glob("*.lock.yml")):
+            shutil.copyfile(lock, WORKFLOWS / lock.name)
+
+
+if __name__ == "__main__":
+    main()

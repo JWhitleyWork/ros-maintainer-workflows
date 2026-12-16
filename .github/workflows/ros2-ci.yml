@@ -1,0 +1,41 @@
+name: ROS2 Package CI
+
+on:
+  workflow_call:
+    inputs:
+      matrix:
+        description: JSON matrix of ROS distributions and prebuilt images
+        type: string
+        default: '{"include":[{"distro":"jazzy","image":"rostooling/setup-ros-docker:ubuntu-noble-ros-jazzy-ros-base-latest"}]}'
+      packages:
+        description: ROS package names separated by whitespace. The default builds the whole workspace.
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.matrix) }}
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - name: Build and test ROS packages
+        id: ci
+        uses: ros-tooling/action-ros-ci@c8bee402c95e6b4a47c9bb5ce69de4c692128d3a # 0.4.5
+        with:
+          package-name: ${{ inputs.packages }}
+          target-ros2-distro: ${{ matrix.distro }}
+          vcs-repo-file-url: ""
+      - name: Upload colcon logs
+        if: always() && steps.ci.outputs.ros-workspace-directory-name != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: colcon-${{ matrix.distro }}
+          path: ${{ steps.ci.outputs.ros-workspace-directory-name }}/log
+          if-no-files-found: ignore

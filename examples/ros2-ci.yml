@@ -2,33 +2,11 @@ name: ROS2 CI
 
 on:
   pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
   push:
-
-permissions:
-  contents: read
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - distro: jazzy
-            image: rostooling/setup-ros-docker:ubuntu-noble-ros-jazzy-ros-base-latest
-    container:
-      image: ${{ matrix.image }}
-    steps:
-      - name: Build and test ROS packages
-        id: ci
-        uses: ros-tooling/action-ros-ci@c8bee402c95e6b4a47c9bb5ce69de4c692128d3a # 0.4.5
-        with:
-          target-ros2-distro: ${{ matrix.distro }}
-          vcs-repo-file-url: ""
-      - name: Upload colcon logs
-        if: always() && steps.ci.outputs.ros-workspace-directory-name != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: colcon-${{ matrix.distro }}
-          path: ${{ steps.ci.outputs.ros-workspace-directory-name }}/log
-          if-no-files-found: ignore
+    permissions:
+      contents: read
+    uses: JWhitleyWork/ros-maintainer-workflows/.github/workflows/ros2-ci.yml@v0.2.0

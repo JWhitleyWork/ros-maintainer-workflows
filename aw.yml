@@ -1,6 +1,0 @@
-name: ROS Maintainer Workflows
-description: Advisory triage, review, and CI diagnosis for ROS maintainers.
-includes:
-  - .github/workflows/ros-issue-triage.md
-  - .github/workflows/ros-pr-review.md
-  - .github/workflows/ros-ci-diagnosis.md
