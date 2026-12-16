@@ -1,0 +1,116 @@
+name: ROS CI Failures
+
+on:
+  workflow_call:
+    inputs:
+      engine:
+        description: "codex, claude, gemini, or copilot"
+        type: string
+        default: codex
+      ci_workflows:
+        description: JSON array of CI workflow paths eligible for diagnosis
+        type: string
+        default: '[".github/workflows/ros2-ci.yml"]'
+    secrets:
+      model_api_key:
+        description: Credential for the selected engine
+        required: true
+      detector_api_key:
+        description: OpenAI API key for threat detection when using Gemini
+        required: false
+
+permissions: {}
+
+jobs:
+  unsupported_engine:
+    if: vars.ROS_MAINTAINER_ENABLED != 'false' && !contains(fromJSON('["codex","claude","gemini","copilot"]'), inputs.engine)
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo "::error::Choose codex, claude, gemini, or copilot."
+          exit 1
+
+  source:
+    if: >-
+      vars.ROS_MAINTAINER_ENABLED != 'false' &&
+      contains(fromJSON('["codex","claude","gemini","copilot"]'), inputs.engine) &&
+      github.event_name == 'workflow_run' &&
+      contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion)
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/resolve-ci-run.yml
+    with:
+      workflow_paths: ${{ inputs.ci_workflows }}
+
+  diagnose_codex:
+    needs: source
+    if: inputs.engine == 'codex' && needs.source.outputs.run_id != ''
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/ros-ci-diagnosis.lock.yml
+    with:
+      run_id: ${{ needs.source.outputs.run_id }}
+      pr_number: ${{ fromJSON(needs.source.outputs.pr_number) }}
+      head_sha: ${{ needs.source.outputs.head_sha }}
+    secrets:
+      OPENAI_API_KEY: ${{ secrets.model_api_key }}
+
+  diagnose_claude:
+    needs: source
+    if: inputs.engine == 'claude' && needs.source.outputs.run_id != ''
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/ros-ci-diagnosis-claude.lock.yml
+    with:
+      run_id: ${{ needs.source.outputs.run_id }}
+      pr_number: ${{ fromJSON(needs.source.outputs.pr_number) }}
+      head_sha: ${{ needs.source.outputs.head_sha }}
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.model_api_key }}
+
+  diagnose_gemini:
+    needs: source
+    if: inputs.engine == 'gemini' && needs.source.outputs.run_id != ''
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/ros-ci-diagnosis-gemini.lock.yml
+    with:
+      run_id: ${{ needs.source.outputs.run_id }}
+      pr_number: ${{ fromJSON(needs.source.outputs.pr_number) }}
+      head_sha: ${{ needs.source.outputs.head_sha }}
+    secrets:
+      GEMINI_API_KEY: ${{ secrets.model_api_key }}
+      OPENAI_API_KEY: ${{ secrets.detector_api_key }}
+
+  diagnose_copilot:
+    needs: source
+    if: inputs.engine == 'copilot' && needs.source.outputs.run_id != ''
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/ros-ci-diagnosis-copilot.lock.yml
+    with:
+      run_id: ${{ needs.source.outputs.run_id }}
+      pr_number: ${{ fromJSON(needs.source.outputs.pr_number) }}
+      head_sha: ${{ needs.source.outputs.head_sha }}
+    secrets:
+      COPILOT_GITHUB_TOKEN: ${{ secrets.model_api_key }}

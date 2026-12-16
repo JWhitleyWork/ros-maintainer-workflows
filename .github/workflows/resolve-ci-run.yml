@@ -1,0 +1,78 @@
+name: Resolve maintainer CI event
+
+on:
+  workflow_call:
+    inputs:
+      workflow_paths:
+        description: JSON array of permitted source workflow paths
+        type: string
+        required: true
+    outputs:
+      pr_number:
+        value: ${{ jobs.resolve.outputs.pr_number }}
+      pr_draft:
+        value: ${{ jobs.resolve.outputs.pr_draft }}
+      head_sha:
+        value: ${{ jobs.resolve.outputs.head_sha }}
+      run_id:
+        value: ${{ jobs.resolve.outputs.run_id }}
+
+permissions: {}
+
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      pr_number: ${{ steps.resolve.outputs.pr_number }}
+      pr_draft: ${{ steps.resolve.outputs.pr_draft }}
+      head_sha: ${{ steps.resolve.outputs.head_sha }}
+      run_id: ${{ steps.resolve.outputs.run_id }}
+    steps:
+      - id: resolve
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          WORKFLOW_PATHS: ${{ inputs.workflow_paths }}
+        with:
+          script: |
+            const { action, repository, workflow_run: run } = context.payload;
+            if (context.eventName !== 'workflow_run' || action !== 'completed'
+                || !run || run.repository?.id !== repository.id || run.status !== 'completed'
+                || !/^[a-f0-9]{40}$/.test(run.head_sha)
+                || run.head_branch?.startsWith('ros-ci-fix/')) {
+              return;
+            }
+
+            const paths = JSON.parse(process.env.WORKFLOW_PATHS);
+            if (!Array.isArray(paths) || paths.some(path => typeof path !== 'string')) {
+              throw new Error('Expected a JSON array of source workflow paths.');
+            }
+            if (!paths.includes(run.path)) return;
+
+            let pr;
+            if (run.event === 'pull_request') {
+              if (!run.head_repository?.owner?.login || !run.head_branch) return;
+              const candidates = await github.paginate(github.rest.pulls.list, {
+                ...context.repo,
+                state: 'open',
+                head: `${run.head_repository.owner.login}:${run.head_branch}`,
+                per_page: 100,
+              });
+              const matches = candidates.filter(candidate =>
+                candidate.base.repo.id === repository.id
+                && candidate.head.repo?.id === run.head_repository.id
+                && candidate.head.ref === run.head_branch
+                && candidate.head.sha === run.head_sha
+                && (!run.pull_requests?.length || run.pull_requests.some(item => item.number === candidate.number))
+              );
+              if (matches.length === 1) pr = matches[0];
+            } else if (run.event !== 'push' || run.head_branch !== repository.default_branch
+                || run.head_repository?.id !== repository.id) {
+              return;
+            }
+
+            core.setOutput('head_sha', run.head_sha);
+            core.setOutput('run_id', String(run.id));
+            core.setOutput('pr_number', String(pr?.number ?? 0));
+            core.setOutput('pr_draft', String(pr?.draft ?? false));

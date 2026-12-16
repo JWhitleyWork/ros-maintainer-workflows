@@ -1,22 +1,21 @@
-name: ROS Maintainer
+name: ROS PR Review
 
 on:
-  issues:
-    types: [opened]
   workflow_run:
     workflows: [ROS2 CI]
     types: [completed]
 
 jobs:
-  maintain:
+  review:
+    if: github.event.workflow_run.event == 'pull_request'
     permissions:
       actions: read
       checks: read
-      contents: write
+      contents: read
       id-token: write
       issues: write
       pull-requests: write
-    uses: JWhitleyWork/ros-maintainer-workflows/.github/workflows/ros-maintainer.yml@v0.2.0
+    uses: JWhitleyWork/ros-maintainer-workflows/.github/workflows/pr-review.yml@v0.3.0
     with:
       engine: ${{ vars.ROS_MAINTAINER_ENGINE || 'codex' }}
     secrets:

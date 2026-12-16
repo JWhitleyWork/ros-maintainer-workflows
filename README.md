@@ -1,21 +1,26 @@
 # ROS Maintainer Workflows
 
-This repository hosts two reusable GitHub Actions workflows. [ROS Maintainer](.github/workflows/ros-maintainer.yml) routes automatic issue triage, advisory PR review, and CI diagnosis. [ROS2 Package CI](.github/workflows/ros2-ci.yml) builds and tests packages using prebuilt ROS images.
+This repository hosts independent reusable GitHub Actions workflows for ROS maintainers. Enable the repository actions you need. Each action has its own event caller and passes through to the implementation hosted here.
 
-## Call the maintainer workflow
+| Action | Reusable workflow | Caller example | Trigger |
+|---|---|---|---|
+| Issue triage | [issue-triage.yml](.github/workflows/issue-triage.yml) | [Caller](examples/issue-triage.yml) | A new issue opens. |
+| PR review | [pr-review.yml](.github/workflows/pr-review.yml) | [Caller](examples/pr-review.yml) | One selected CI workflow completes for a PR, including a fork PR. |
+| CI failure diagnosis | [ci-failures.yml](.github/workflows/ci-failures.yml) | [Caller](examples/ci-failures.yml) | A selected CI workflow fails or times out. |
+| ROS 2 package CI | [ros2-ci.yml](.github/workflows/ros2-ci.yml) | [Caller](examples/ros2-ci.yml) | A push or pull request starts a build and test against a prebuilt ROS image. |
 
-Register one small caller on the adopting repository's default branch. The [example caller](examples/ros-maintainer.yml) declares the local GitHub events, grants the GitHub token the scopes used by the shared workflow, and passes a single model credential for the default engine. All job logic and generated gh-aw workflows run from this repository. Pin the `uses:` reference to a release or its commit SHA.
+## Install the actions you need
 
-For existing CI, list the relevant workflow **names** under the caller's `workflow_run.workflows`. Pass their repository-relative **file paths** as a JSON array in `ci_workflows`, and set `review_workflow` to one path that runs on every PR revision. For the included CI caller, both inputs already default to `.github/workflows/ros2-ci.yml`. GitHub registers `workflow_run` listeners from the default branch.
+Put the event callers you want in the adopting repository's default branch. The caller declares its local events, token permissions, inputs, and credential. Pin each `uses:` reference to a release or commit SHA. The gh-aw instructions, provider implementations, and the ROS build and test jobs stay here.
 
-| Input | Default | Use |
-|---|---|---|
-| `review_workflow` | `.github/workflows/ros2-ci.yml` | Review ready PRs when this workflow completes, including for forks. A CI workflow must run on `ready_for_review` to review a draft that becomes ready without another push. |
-| `ci_workflows` | `[".github/workflows/ros2-ci.yml"]` | Diagnose failed or timed-out workflows on this allowlist. |
-| `labels` | `bug, enhancement, question` | Suggest only labels on this list that already exist in the caller repository. |
-| `engine` | `codex` | Choose `codex`, `claude`, `gemini`, or `copilot`. |
+- **Issue triage.** The optional `labels` input is a comma-separated allowlist of existing repository labels the agent can suggest. The default is `bug, enhancement, question`.
+- **PR review.** Set `workflow_run.workflows` to one CI workflow name and `review_workflow` to that workflow's repository-relative path. Choose a check that runs on every PR revision. To cover a draft becoming ready without a new push, configure the chosen CI workflow to run on `ready_for_review`.
+- **CI failures.** Set `workflow_run.workflows` to the CI workflow names you want to monitor. Pass the corresponding repository-relative paths as a JSON array in `ci_workflows`. Diagnosis supports default-branch and pull-request runs, including forks.
+- **ROS 2 package CI.** If you need package CI, use its separate caller. By default it builds and tests the workspace against Jazzy in a published ROS Tooling `ros-base` image. Pass a JSON `matrix` with an `include` list of `distro` and `image` pairs for other distributions. The optional `packages` input accepts whitespace-separated ROS package names.
 
-### Configure inference
+The PR review and CI failure inputs match the included package CI caller by default. Repositories that already have CI can point those two callers at their existing checks.
+
+## Configure inference
 
 Set `ROS_MAINTAINER_ENGINE` in the caller repository to select a provider. Set `ROS_MAINTAINER_MODEL_API_KEY` to that provider's credential. The supplied caller also reads `OPENAI_API_KEY` as its default Codex credential.
 
@@ -28,11 +33,7 @@ Set `ROS_MAINTAINER_ENGINE` in the caller repository to select a provider. Set `
 
 [gh-aw engine and authentication guide](https://github.github.com/gh-aw/reference/auth/)
 
-## Call the ROS package CI workflow
-
-If a repository needs package CI, use the [CI caller](examples/ros2-ci.yml). Its defaults build and test the entire workspace against Jazzy in a published ROS Tooling `ros-base` image. To test other distros, pass a JSON `matrix` with an `include` list of `distro` and `image` pairs. The optional `packages` input accepts whitespace-separated ROS package names.
-
-The shared CI runs [`action-ros-ci`](https://github.com/ros-tooling/action-ros-ci), resolves released dependencies with rosdep, and builds and tests the repository packages with colcon. Existing package CI can feed the maintainer workflow directly.
+The shared package CI uses [action-ros-ci](https://github.com/ros-tooling/action-ros-ci) and rosdep to install binary dependencies and runs colcon for the repository packages.
 
 ## Outputs and controls
 
@@ -42,7 +43,7 @@ The shared CI runs [`action-ros-ci`](https://github.com/ros-tooling/action-ros-c
 
 The relay reads GitHub metadata without executing fork code or loading its artifacts. Test code runs in the normal PR CI job. Scope the model credential to inference. Agent jobs use read-only GitHub access, and gh-aw's output jobs apply the bounded writes.
 
-Set `ROS_MAINTAINER_ENABLED=false` to pause the maintainer workflow or `GH_AW_POLICY_ALLOW_CREATE_PULL_REQUEST=false` to pause draft fixes while keeping diagnosis.
+Set `ROS_MAINTAINER_ENABLED=false` to pause the three maintainer actions or `GH_AW_POLICY_ALLOW_CREATE_PULL_REQUEST=false` to pause draft fixes while keeping diagnosis.
 
 ## Rebuild the workflow locks
 

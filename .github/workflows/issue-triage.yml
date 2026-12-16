@@ -1,0 +1,108 @@
+name: ROS Issue Triage
+
+on:
+  workflow_call:
+    inputs:
+      engine:
+        description: "codex, claude, gemini, or copilot"
+        type: string
+        default: codex
+      labels:
+        description: Labels the issue triage agent can suggest
+        type: string
+        default: "bug, enhancement, question"
+    secrets:
+      model_api_key:
+        description: Credential for the selected engine
+        required: true
+      detector_api_key:
+        description: OpenAI API key for threat detection when using Gemini
+        required: false
+
+permissions: {}
+
+jobs:
+  unsupported_engine:
+    if: vars.ROS_MAINTAINER_ENABLED != 'false' && !contains(fromJSON('["codex","claude","gemini","copilot"]'), inputs.engine)
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo "::error::Choose codex, claude, gemini, or copilot."
+          exit 1
+
+  triage_codex:
+    if: >-
+      vars.ROS_MAINTAINER_ENABLED != 'false' &&
+      github.event_name == 'issues' && github.event.action == 'opened' &&
+      github.event.sender.type == 'User' && inputs.engine == 'codex'
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/ros-issue-triage.lock.yml
+    with:
+      issue_number: ${{ github.event.issue.number }}
+      labels: ${{ inputs.labels }}
+    secrets:
+      OPENAI_API_KEY: ${{ secrets.model_api_key }}
+
+  triage_claude:
+    if: >-
+      vars.ROS_MAINTAINER_ENABLED != 'false' &&
+      github.event_name == 'issues' && github.event.action == 'opened' &&
+      github.event.sender.type == 'User' && inputs.engine == 'claude'
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/ros-issue-triage-claude.lock.yml
+    with:
+      issue_number: ${{ github.event.issue.number }}
+      labels: ${{ inputs.labels }}
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.model_api_key }}
+
+  triage_gemini:
+    if: >-
+      vars.ROS_MAINTAINER_ENABLED != 'false' &&
+      github.event_name == 'issues' && github.event.action == 'opened' &&
+      github.event.sender.type == 'User' && inputs.engine == 'gemini'
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/ros-issue-triage-gemini.lock.yml
+    with:
+      issue_number: ${{ github.event.issue.number }}
+      labels: ${{ inputs.labels }}
+    secrets:
+      GEMINI_API_KEY: ${{ secrets.model_api_key }}
+      OPENAI_API_KEY: ${{ secrets.detector_api_key }}
+
+  triage_copilot:
+    if: >-
+      vars.ROS_MAINTAINER_ENABLED != 'false' &&
+      github.event_name == 'issues' && github.event.action == 'opened' &&
+      github.event.sender.type == 'User' && inputs.engine == 'copilot'
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/ros-issue-triage-copilot.lock.yml
+    with:
+      issue_number: ${{ github.event.issue.number }}
+      labels: ${{ inputs.labels }}
+    secrets:
+      COPILOT_GITHUB_TOKEN: ${{ secrets.model_api_key }}

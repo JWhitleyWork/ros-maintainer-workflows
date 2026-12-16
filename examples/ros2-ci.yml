@@ -9,4 +9,4 @@ jobs:
   build-and-test:
     permissions:
       contents: read
-    uses: JWhitleyWork/ros-maintainer-workflows/.github/workflows/ros2-ci.yml@v0.2.0
+    uses: JWhitleyWork/ros-maintainer-workflows/.github/workflows/ros2-ci.yml@v0.3.0
