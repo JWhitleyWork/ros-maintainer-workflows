@@ -31,9 +31,10 @@ def main():
                 if suffix:
                     variant = re.sub(r"^name: (.+)$", rf"name: \1 ({engine})", variant, count=1, flags=re.M)
                 if engine == "gemini":
-                    variant = variant.replace(
-                        "safe-outputs:\n", "safe-outputs:\n  threat-detection:\n    engine: codex\n", 1
-                    )
+                    detection = "  threat-detection:\n"
+                    if detection not in variant:
+                        variant = variant.replace("safe-outputs:\n", f"safe-outputs:\n{detection}", 1)
+                    variant = variant.replace(detection, f"{detection}    engine: codex\n", 1)
                 (generated / f"{source.stem}{suffix}.md").write_text(variant)
 
         subprocess.run(
