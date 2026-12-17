@@ -13,6 +13,7 @@ permissions:
   contents: read
   issues: read
 engine: codex
+inlined-imports: true
 checkout: false
 network: defaults
 tools:

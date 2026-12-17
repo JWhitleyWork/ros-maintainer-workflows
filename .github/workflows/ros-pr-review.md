@@ -13,6 +13,7 @@ permissions:
   contents: read
   pull-requests: read
 engine: codex
+inlined-imports: true
 env:
   GH_AW_HEAD_SHA: ${{ inputs.head_sha }}
 checkout: false

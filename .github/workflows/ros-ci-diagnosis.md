@@ -18,6 +18,7 @@ permissions:
   issues: read
   pull-requests: read
 engine: codex
+inlined-imports: true
 checkout:
   pull-request: false
 network: defaults

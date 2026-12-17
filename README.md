@@ -47,7 +47,7 @@ Set `ROS_MAINTAINER_ENABLED=false` to pause the three maintainer actions or `GH_
 
 ## Rebuild the workflow locks
 
-Use gh-aw v1.4.8. Edit the three Markdown sources, then compile all hosted provider variants.
+Use gh-aw v1.4.8. Edit the three Markdown sources, then compile all hosted provider variants. The sources use `inlined-imports: true` so a caller can render each prompt from the compiled workflow without a local copy of the Markdown.
 
 ```sh
 python3 scripts/compile-workflows.py
