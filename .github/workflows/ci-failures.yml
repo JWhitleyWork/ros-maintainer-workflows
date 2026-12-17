@@ -42,27 +42,57 @@ jobs:
     with:
       workflow_paths: ${{ inputs.ci_workflows }}
 
-  diagnose_codex:
+  fingerprint:
     needs: source
-    if: inputs.engine == 'codex' && needs.source.outputs.run_id != ''
+    if: needs.source.outputs.run_id != ''
+    runs-on: ubuntu-24.04
     permissions:
       actions: read
-      checks: read
-      contents: write
-      id-token: write
-      issues: write
-      pull-requests: write
-    uses: ./.github/workflows/ros-ci-diagnosis.lock.yml
-    with:
-      run_id: ${{ needs.source.outputs.run_id }}
-      pr_number: ${{ fromJSON(needs.source.outputs.pr_number) }}
-      head_sha: ${{ needs.source.outputs.head_sha }}
-    secrets:
-      OPENAI_API_KEY: ${{ secrets.model_api_key }}
+      contents: read
+    outputs:
+      jobs: ${{ steps.fingerprint.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci-failure-tracking.cjs
+          sparse-checkout-cone-mode: false
+      - id: fingerprint
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          WORKFLOW_READ_TOKEN: ${{ github.token }}
+        with:
+          script: |
+            const { FAILED, jobFingerprint, readJobLog } = require(process.env.GITHUB_WORKSPACE + '/scripts/ci-failure-tracking.cjs');
+            const run = context.payload.workflow_run;
+            const jobs = await github.paginate('GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs', {
+              ...context.repo, run_id: run.id, attempt_number: run.run_attempt, per_page: 100,
+            });
+            const failed = jobs.filter(job => FAILED.has(job.conclusion));
+            if (failed.length > 256) throw new Error('The number of failed jobs exceeds the GitHub Actions matrix limit.');
+            const rows = [];
+            for (const job of failed) {
+              const log = await readJobLog({
+                apiUrl: process.env.GITHUB_API_URL, repo: context.repo, jobId: job.id,
+                token: process.env.WORKFLOW_READ_TOKEN,
+              });
+              rows.push({
+                job_id: String(job.id), job_name: job.name,
+                failure_key: jobFingerprint({ run, job, log, repositoryName: context.repo.repo }),
+              });
+            }
+            if (rows.length) core.setOutput('jobs', JSON.stringify({ include: rows }));
+            else core.notice('The completed workflow has no failed or timed-out jobs to diagnose.');
 
-  diagnose_claude:
-    needs: source
-    if: inputs.engine == 'claude' && needs.source.outputs.run_id != ''
+  diagnose:
+    needs: [source, fingerprint]
+    if: needs.fingerprint.outputs.jobs != ''
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.fingerprint.outputs.jobs) }}
     permissions:
       actions: read
       checks: read
@@ -70,47 +100,15 @@ jobs:
       id-token: write
       issues: write
       pull-requests: write
-    uses: ./.github/workflows/ros-ci-diagnosis-claude.lock.yml
+    uses: ./.github/workflows/ci-failure-job.yml
     with:
+      engine: ${{ inputs.engine }}
       run_id: ${{ needs.source.outputs.run_id }}
+      job_id: ${{ matrix.job_id }}
+      job_name: ${{ matrix.job_name }}
+      failure_key: ${{ matrix.failure_key }}
       pr_number: ${{ fromJSON(needs.source.outputs.pr_number) }}
       head_sha: ${{ needs.source.outputs.head_sha }}
     secrets:
-      ANTHROPIC_API_KEY: ${{ secrets.model_api_key }}
-
-  diagnose_gemini:
-    needs: source
-    if: inputs.engine == 'gemini' && needs.source.outputs.run_id != ''
-    permissions:
-      actions: read
-      checks: read
-      contents: write
-      id-token: write
-      issues: write
-      pull-requests: write
-    uses: ./.github/workflows/ros-ci-diagnosis-gemini.lock.yml
-    with:
-      run_id: ${{ needs.source.outputs.run_id }}
-      pr_number: ${{ fromJSON(needs.source.outputs.pr_number) }}
-      head_sha: ${{ needs.source.outputs.head_sha }}
-    secrets:
-      GEMINI_API_KEY: ${{ secrets.model_api_key }}
-      OPENAI_API_KEY: ${{ secrets.detector_api_key }}
-
-  diagnose_copilot:
-    needs: source
-    if: inputs.engine == 'copilot' && needs.source.outputs.run_id != ''
-    permissions:
-      actions: read
-      checks: read
-      contents: write
-      id-token: write
-      issues: write
-      pull-requests: write
-    uses: ./.github/workflows/ros-ci-diagnosis-copilot.lock.yml
-    with:
-      run_id: ${{ needs.source.outputs.run_id }}
-      pr_number: ${{ fromJSON(needs.source.outputs.pr_number) }}
-      head_sha: ${{ needs.source.outputs.head_sha }}
-    secrets:
-      COPILOT_GITHUB_TOKEN: ${{ secrets.model_api_key }}
+      model_api_key: ${{ secrets.model_api_key }}
+      detector_api_key: ${{ secrets.detector_api_key }}

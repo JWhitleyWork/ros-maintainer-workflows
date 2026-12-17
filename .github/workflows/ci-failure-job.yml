@@ -1,0 +1,187 @@
+name: Maintain one failed ROS CI job
+
+on:
+  workflow_call:
+    inputs:
+      engine:
+        type: string
+        required: true
+      run_id:
+        type: string
+        required: true
+      job_id:
+        type: string
+        required: true
+      job_name:
+        type: string
+        required: true
+      failure_key:
+        type: string
+        required: true
+      pr_number:
+        type: number
+        required: true
+      head_sha:
+        type: string
+        required: true
+    secrets:
+      model_api_key:
+        required: true
+      detector_api_key:
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: ros-ci-failure-${{ inputs.failure_key }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  lookup:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      issue_number: ${{ steps.lookup.outputs.issue_number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci-failure-tracking.cjs
+          sparse-checkout-cone-mode: false
+      - id: lookup
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FAILURE_KEY: ${{ inputs.failure_key }}
+        with:
+          script: |
+            const { findTrackedIssue } = require(process.env.GITHUB_WORKSPACE + '/scripts/ci-failure-tracking.cjs');
+            const issue = await findTrackedIssue(github, context.repo, process.env.FAILURE_KEY);
+            core.setOutput('issue_number', String(issue?.number ?? 0));
+            if (issue) core.notice(`Found tracked CI failure #${issue.number}; the model is skipped.`);
+
+  link_repeat:
+    needs: lookup
+    if: needs.lookup.outputs.issue_number != '0' && inputs.pr_number > 0
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci-failure-tracking.cjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ISSUE_NUMBER: ${{ needs.lookup.outputs.issue_number }}
+          FAILURE_KEY: ${{ inputs.failure_key }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          RUN_ID: ${{ inputs.run_id }}
+          JOB_ID: ${{ inputs.job_id }}
+        with:
+          script: |
+            const { linkRepeat } = require(process.env.GITHUB_WORKSPACE + '/scripts/ci-failure-tracking.cjs');
+            await linkRepeat(github, context.repo, {
+              issueNumber: Number(process.env.ISSUE_NUMBER),
+              key: process.env.FAILURE_KEY,
+              prNumber: Number(process.env.PR_NUMBER),
+              headSha: process.env.HEAD_SHA,
+              runId: process.env.RUN_ID,
+              jobId: process.env.JOB_ID,
+              serverUrl: process.env.GITHUB_SERVER_URL,
+            });
+
+  diagnose_codex:
+    needs: lookup
+    if: inputs.engine == 'codex' && needs.lookup.outputs.issue_number == '0'
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/ros-ci-diagnosis.lock.yml
+    with:
+      run_id: ${{ inputs.run_id }}
+      pr_number: ${{ inputs.pr_number }}
+      head_sha: ${{ inputs.head_sha }}
+      job_id: ${{ inputs.job_id }}
+      job_name: ${{ inputs.job_name }}
+      failure_key: ${{ inputs.failure_key }}
+    secrets:
+      OPENAI_API_KEY: ${{ secrets.model_api_key }}
+
+  diagnose_claude:
+    needs: lookup
+    if: inputs.engine == 'claude' && needs.lookup.outputs.issue_number == '0'
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/ros-ci-diagnosis-claude.lock.yml
+    with:
+      run_id: ${{ inputs.run_id }}
+      pr_number: ${{ inputs.pr_number }}
+      head_sha: ${{ inputs.head_sha }}
+      job_id: ${{ inputs.job_id }}
+      job_name: ${{ inputs.job_name }}
+      failure_key: ${{ inputs.failure_key }}
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.model_api_key }}
+
+  diagnose_gemini:
+    needs: lookup
+    if: inputs.engine == 'gemini' && needs.lookup.outputs.issue_number == '0'
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/ros-ci-diagnosis-gemini.lock.yml
+    with:
+      run_id: ${{ inputs.run_id }}
+      pr_number: ${{ inputs.pr_number }}
+      head_sha: ${{ inputs.head_sha }}
+      job_id: ${{ inputs.job_id }}
+      job_name: ${{ inputs.job_name }}
+      failure_key: ${{ inputs.failure_key }}
+    secrets:
+      GEMINI_API_KEY: ${{ secrets.model_api_key }}
+      OPENAI_API_KEY: ${{ secrets.detector_api_key }}
+
+  diagnose_copilot:
+    needs: lookup
+    if: inputs.engine == 'copilot' && needs.lookup.outputs.issue_number == '0'
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/ros-ci-diagnosis-copilot.lock.yml
+    with:
+      run_id: ${{ inputs.run_id }}
+      pr_number: ${{ inputs.pr_number }}
+      head_sha: ${{ inputs.head_sha }}
+      job_id: ${{ inputs.job_id }}
+      job_name: ${{ inputs.job_name }}
+      failure_key: ${{ inputs.failure_key }}
+    secrets:
+      COPILOT_GITHUB_TOKEN: ${{ secrets.model_api_key }}

@@ -33,13 +33,17 @@ Set `ROS_MAINTAINER_ENGINE` in the caller repository to select a provider. Set `
 
 [gh-aw engine and authentication guide](https://github.github.com/gh-aw/reference/auth/)
 
+For Codex, set the caller repository's Actions variable `GH_AW_MODEL_AGENT_CODEX` to override the main agent's model. Use `gpt-6.2-sol` to select GPT-6.2 Sol with an OpenAI API key that has access to it. [gh-aw model routing](https://github.github.com/gh-aw/reference/model-routing/)
+
 The shared package CI uses [action-ros-ci](https://github.com/ros-tooling/action-ros-ci) and rosdep to install binary dependencies and runs colcon for the repository packages.
 
 ## Outputs and controls
 
 - The issue agent posts one advisory comment. Maintainers own labels and issue state.
 - The PR agent posts one COMMENT review for the exact head SHA. It reports findings or explicitly says when missing evidence prevented a complete review. Closed, stale, and already-reviewed revisions can be skipped without posting. The shared workflow uses run metadata to associate fork results with the PR. Its read-only GitHub tools can read untrusted patches in the calling repository. The publication job requires successful threat detection.
-- CI diagnosis reads failed-job logs as untrusted evidence within the calling repository and produces a run artifact. A fix that applies independently to the default branch can become a draft PR after successful threat detection. For contributor-specific failures, the diagnosis explains the change in the report. The shared workflow skips runs on its own fix branches. [GitHub workflow rules for Actions-created PRs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
+- CI diagnosis checks each failed job against open and closed bot-created tracking issues before invoking the model. The versioned key combines the CI workflow, job name (including matrix values), failed steps, and recognizable log errors. Keep the `<!-- ros-ci-failure:... -->` marker at the start of the issue body to preserve tracking. When the logs lack a reliable signature, the workflow uses a key for that individual job run.
+- A match skips the model and adds one comment per failed job on its current open PR, with links to the job and tracking issue. A new diagnosis opens a tracking issue after successful threat detection and puts the full `ros-ci-report.md` in its body. The report is also available as a run artifact.
+- A fix that applies independently to the default branch can become a draft PR after successful threat detection. For contributor-specific failures, the diagnosis explains the change in the report. The shared workflow skips runs on its own fix branches. [GitHub workflow rules for Actions-created PRs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
 
 The relay reads GitHub metadata without executing fork code or loading its artifacts. Test code runs in the normal PR CI job. Scope the model credential to inference. Agent jobs use read-only GitHub access, and gh-aw's output jobs apply the bounded writes.
 
